@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import threading
+from urllib.parse import unquote
 
 from ..constants import (
     ADT_PROJECT_CONFIG_FILENAME,
@@ -37,6 +38,11 @@ _VERSION_COMMIT_RE = re.compile(
 # vlastní sekci nedostane a její commity spadnou do následující vydané verze.
 _NON_RELEASE_ENVS = {"prerelease"}
 COMMAND_FILE = os.path.join(COMMAND_DIR, f"{RELEASE_NOTES_COMMAND_NAME}.md")
+
+# Trello URL v commitu: id karty a volitelný slug ("10169-pokladna-tapy-451").
+_TRELLO_URL_RE = re.compile(r'https?://trello\.com/c/([A-Za-z0-9]+)(?:/([^\s)\]>]+))?')
+# Odkaz na Trello v záznamu, jak ho píše Claude: [\[Trello 10169\]](https://trello.com/c/iWnkjDdd)
+_TRELLO_LINK_RE = re.compile(r'\[\\\[Trello [^\]]*\\\]\]\(https?://trello\.com/c/([A-Za-z0-9]+)[^)]*\)')
 
 # GUI spuštěné z Finderu/Docku má minimální PATH (bez ~/.local/bin ani Homebrew),
 # takže `claude` i `git` je potřeba hledat i tady. Bez toho by Claude tiše nikdy
@@ -399,8 +405,92 @@ def write_release_notes_with_claude(logger, version_str, env_vars, releases=None
         logger.warn(f"⚠️ Claude doběhl, ale v {CHANGELOG_FILENAME} chybí hlavička `## [{missing[0]}]`. Použije se výpis git log.")
         return False
 
+    ranges = [r["range"] for r in releases] + ([new_range] if new_range else [])
+    _replace_trello_links_with_jira(logger, env_vars, expected, ranges)
+
     logger.success(f"✅ Release notes pro [{'], ['.join(expected)}] napsal Claude ({model}).")
     return True
+
+
+def _replace_trello_links_with_jira(logger, env_vars, versions, ranges):
+    """
+    Pojistka za pravidlo slash commandu: odkaz na Trello kartu, jejíž slug v commitu
+    nese klíč Jira (`10169-pokladna-tapy-451`), nahradí odkazem na Jira. Claude tohle
+    pravidlo občas přehlédne. Mění jen sekce `versions` a jen při nastaveném
+    JIRA_BROWSE_URL i JIRA_PROJECT_KEYS — bez seznamu projektů by se za klíč Jira
+    dalo považovat i obyčejné slovo s číslem ze slugu (`verze-11519`).
+    Build nikdy nezastaví: jakákoli chyba jen zaloguje varování.
+    """
+    jira_url = env_vars.get("JIRA_BROWSE_URL", "").strip().rstrip("/")
+    keys = [k.strip().lower() for k in env_vars.get("JIRA_PROJECT_KEYS", "").split(",") if k.strip()]
+    if not jira_url or not keys or not ranges:
+        return
+    try:
+        slugs = _trello_slugs_in_commits(ranges)
+        with open(CHANGELOG_FILENAME, "r", encoding="utf-8") as f:
+            content = f.read()
+        new_content, replaced = replace_trello_links_in_sections(content, versions, slugs, jira_url, keys)
+        if not replaced:
+            return
+        with open(CHANGELOG_FILENAME, "w", encoding="utf-8", newline="\n") as f:
+            f.write(new_content)
+        for card_url, key in replaced:
+            logger.info(f"🔗 Odkaz na Trello {card_url} nahrazen {key} — slug karty v commitu nese klíč Jira.")
+    except Exception as e:
+        logger.warn(f"⚠️ Kontrola odkazů Trello → Jira selhala, záznam zůstává, jak ho napsal Claude: {e}")
+
+
+def replace_trello_links_in_sections(content, versions, slugs, jira_url, keys):
+    """
+    V sekcích `versions` nahradí odkazy `[\\[Trello …\\]](https://trello.com/c/<id>)`,
+    jejichž karta má v `slugs` (id → slugy z commitů) klíč některého z projektů `keys`.
+    Vrací (nový obsah, [(url karty, klíč)]).
+    """
+    starts = [m.start() for v in versions
+              for m in [re.search(rf"^## \[{re.escape(v)}\]", content, re.MULTILINE)] if m]
+    if not starts:
+        return content, []
+    start = min(starts)
+    # Konec = první hlavička za začátkem, která nepatří mezi nově zapsané verze.
+    end = len(content)
+    for m in re.finditer(r"^## \[([^\]]+)\]", content[start:], re.MULTILINE):
+        if m.group(1) not in versions:
+            end = start + m.start()
+            break
+
+    key_re = re.compile(rf"(?<![a-z0-9])({'|'.join(re.escape(k) for k in keys)})-(\d+)(?!\d)")
+    replaced = []
+
+    def _jira_link(match):
+        card_id = match.group(1)
+        for slug in slugs.get(card_id, ()):
+            found = key_re.search(slug)
+            if found:
+                key = f"{found.group(1).upper()}-{found.group(2)}"
+                replaced.append((f"https://trello.com/c/{card_id}", key))
+                return f"[\\[{key}\\]]({jira_url}/{key})"
+        return match.group(0)
+
+    section = _TRELLO_LINK_RE.sub(_jira_link, content[start:end])
+    # Odrážka mohla mít Jira odkaz už vedle Trello odkazu — po náhradě by byl dvakrát.
+    section = re.sub(r"(\[\\\[[A-Z]+-\d+\\\]\]\([^)]+\))(?:, \1)+", r"\1", section)
+    return content[:start] + section + content[end:], replaced
+
+
+def _trello_slugs_in_commits(ranges):
+    """Id Trello karty → množina slugů (malými písmeny, dekódovaných) ze zpráv commitů včetně merge."""
+    slugs = {}
+    for range_arg in ranges:
+        out = subprocess.run(
+            ['git', '-c', 'core.quotepath=false', 'log', '--format=%B', range_arg],
+            capture_output=True, text=True, encoding='utf-8', errors='replace',
+        )
+        if out.returncode != 0:
+            continue
+        for m in _TRELLO_URL_RE.finditer(out.stdout):
+            if m.group(2):
+                slugs.setdefault(m.group(1), set()).add(unquote(m.group(2)).lower())
+    return slugs
 
 
 def _run_streaming(command, logger, env, timeout_s):
