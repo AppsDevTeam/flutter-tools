@@ -24,6 +24,7 @@ from .build_ios import run_ios_tasks_pre_build, run_ios_tasks_post_build, upload
 from .build_web import run_web_tasks_pre_build, run_web_tasks_post_build, uses_resources_cdn
 from . import build_session
 from .build_session import BuildCancelled, BuildSession, PARAM_BUILD_SESSION
+from .release_notes import PARAM_REVIEW_TICKETS
 from .build_desktop import run_desktop_tasks_post_build
 from .dart_symbols import has_symbol_files, invalidate_aot_cache
 from .prebuild_checks import decrypt_hint, find_stale_sops_secrets, verify_android_signing
@@ -240,6 +241,7 @@ def _run_build(params, logger, state):
             logger, version_name, build_number,
             via_claude=params.get(KEY_CHANGELOG_VIA_CLAUDE, False),
             env_vars=env_vars,
+            review_tickets=params.get(PARAM_REVIEW_TICKETS),
         ):
             actions_performed["changelog"] = True
         else:

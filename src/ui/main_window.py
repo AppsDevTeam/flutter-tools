@@ -17,6 +17,8 @@ from ..logic.web_deploy import read_deploy_stage, stage_config_path
 from ..logic.build_web import WEB_RESOURCES_CDN_KEY, uses_resources_cdn
 from ..logic.env_file import set_env_values
 from .project_config_dialog import ConfigField, ProjectConfigDialog, RESULT_CANCEL, RESULT_SAVED
+from .changelog_tickets_dialog import ChangelogTicketsDialog
+from ..logic.release_notes import PARAM_REVIEW_TICKETS, REVIEW_CONTINUE
 from ..logic.crash_reporting import (
     PROVIDER_FIREBASE, PROVIDER_GLITCHTIP, PROVIDER_NONE, PARAM_GLITCHTIP_TOKEN,
     read_provider, read_glitchtip_config, glitchtip_token_problem
@@ -775,6 +777,24 @@ class MainWindow(tk.Toplevel):
             self._update_build_ui_state()
         return result
 
+    def _review_changelog_tickets(self, problems):
+        """
+        Volá build ze svého vlákna (PARAM_REVIEW_TICKETS): dialog ukáže v hlavním vlákně
+        Tk a počká na odpověď. Vrací (REVIEW_*, {id Trello karty: klíč Jira}).
+        """
+        done = threading.Event()
+        answer = {}
+
+        def show():
+            try:
+                answer["value"] = ChangelogTicketsDialog.ask(self, problems)
+            finally:
+                done.set()
+
+        self.after(0, show)
+        done.wait()
+        return answer.get("value", (REVIEW_CONTINUE, {}))
+
     def _fit_window_to_content(self):
         """
         Zvětší okno na výšku, kterou obsah potřebuje (nejvýš na výšku obrazovky); nikdy ho nezmenší,
@@ -1053,6 +1073,7 @@ class MainWindow(tk.Toplevel):
         params[PARAM_GLITCHTIP_TOKEN] = self.glitchtip_token.get().strip()
         self._build_session = BuildSession()
         params[PARAM_BUILD_SESSION] = self._build_session
+        params[PARAM_REVIEW_TICKETS] = self._review_changelog_tickets
         self._run_script_in_thread(
             run_flutter_build_logic, 
             self.build_console, 
