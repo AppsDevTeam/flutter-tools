@@ -320,7 +320,7 @@ def restore_changelog(logger, original_content):
     except Exception as e:
         logger.error(f"Nepodařilo se vrátit {CHANGELOG_FILENAME}: {e}")
 
-def update_changelog(logger, version_name, build_number, via_claude=False, env_vars=None):
+def update_changelog(logger, version_name, build_number, via_claude=False, env_vars=None, review_tickets=None):
     """
     Doplní do CHANGELOG.md sekci pro aktuální verzi+build_number.
 
@@ -331,6 +331,7 @@ def update_changelog(logger, version_name, build_number, via_claude=False, env_v
     - via_claude=True: záznam nejdřív zkusí sepsat Claude podle pravidel
       v .claude/commands/release-notes.md projektu (viz release_notes.py).
       Když to z jakéhokoli důvodu nevyjde, pokračuje se výpisem git log níže.
+      `review_tickets` = dialog z UI pro opravu odkazů na tikety v záznamu od Clauda.
     - Range commitů = od posledního commitu, který modifikoval CHANGELOG.md,
       do HEAD (resp. od počátku repa, pokud nikdy nebyl modifikován).
     - Z range vyhazuje vlastní tool commity (Version, Symbols, Cocoapods, ...).
@@ -378,7 +379,8 @@ def update_changelog(logger, version_name, build_number, via_claude=False, env_v
         logger.info(f"ℹ️ Vydaná verze bez záznamu: {r['version']} ({r['date']}), commity {r['range']}")
 
     if via_claude:
-        if write_release_notes_with_claude(logger, new_version_str, env_vars, releases=releases, new_range=new_range):
+        if write_release_notes_with_claude(logger, new_version_str, env_vars, releases=releases, new_range=new_range,
+                                           review_tickets=review_tickets):
             return True
         logger.info("ℹ️ Pokračuji výpisem commitů z git log.")
         # Claude mohl soubor rozepsat a skončit v půlce — výpis se skládá nad
