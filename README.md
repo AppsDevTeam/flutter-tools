@@ -62,8 +62,8 @@ PACKAGE_NAME="com.yourcompany.yourapp"
 # DESKTOP_APP_NAME="MyApp"
 
 # Per-flavor / per-env Firebase App IDs (used for symbol upload)
-FIREBASE_APP_ID_cashdesk_prod="1:..."
-FIREBASE_APP_ID_cashdesk_prerelease="1:..."
+FIREBASE_APP_ID_brand_prod="1:..."
+FIREBASE_APP_ID_brand_prerelease="1:..."
 
 # Per-flavor / per-env dart defines
 DART_DEFINES_SHOW_BANNER_prod=false
@@ -73,12 +73,12 @@ DART_DEFINES_SHOW_BANNER_prerelease=true
 # Use it for a group of values that belong together and must not leak into another
 # flavor's build; the same file can be referenced from the IDE's launch config, so
 # the values live in one place only. Missing file fails the build.
-DART_DEFINE_FILES_tapygo=dart_defines/tapygo.json
+DART_DEFINE_FILES_brand=dart_defines/brand.json
 
 # Per-flavor / per-env GoogleService-Info.plist
 IOS_PLIST_DEFAULT=ios/Firebase/GoogleService-Info.plist
-IOS_PLIST_cashdesk_prod=ios/Firebase/GoogleService-Info.plist
-IOS_PLIST_cashdesk_prerelease=ios/Firebase/GoogleService-Info-Prerelease.plist
+IOS_PLIST_brand_prod=ios/Firebase/GoogleService-Info.plist
+IOS_PLIST_brand_prerelease=ios/Firebase/GoogleService-Info-Prerelease.plist
 ```
 
 Keys without a flavor/env suffix are used as a fallback. The tool will create a stub file the first time you point it at a project.
@@ -153,11 +153,11 @@ A failed deploy does not fail the build: the build is already committed and push
 claude -p "/release-notes X.Y.Z+BUILD" --model sonnet --effort medium --fallback-model opus --permission-mode acceptEdits
 ```
 
-in the project directory before the build. The slash command lives in the project at `.claude/commands/release-notes.md` and carries the rules: Czech wording a non-programmer understands, changes grouped by functional area, ticket links. The first run creates it from a built-in template (with Jira links when `JIRA_BROWSE_URL` is set in `adt_tools_config.env`; `JIRA_PROJECT_KEYS=TAPY,PAY` limits which ticket codes count as Jira, anything else found in a Trello card slug links to Trello); after that the file belongs to the project, the tool never overwrites it, so edit the rules there. The section header `## [X.Y.Z+BUILD]` is the contract between the two: the tool checks for it to know a section already exists, so the command must keep it exact.
+in the project directory before the build. The slash command lives in the project at `.claude/commands/release-notes.md` and carries the rules: Czech wording a non-programmer understands, changes grouped by functional area, ticket links. The first run creates it from a built-in template (with Jira links when `JIRA_BROWSE_URL` is set in `adt_tools_config.env`; `JIRA_PROJECT_KEYS=ABC,XYZ` limits which ticket codes count as Jira, anything else found in a Trello card slug links to Trello); after that the file belongs to the project, the tool never overwrites it, so edit the rules there. The section header `## [X.Y.Z+BUILD]` is the contract between the two: the tool checks for it to know a section already exists, so the command must keep it exact.
 
-The rule that a Trello card whose slug carries a Jira key (`…/10169-pokladna-tapy-451`) is linked to Jira, not Trello, is also enforced in code, because Claude occasionally misses it. After Claude finishes, the tool reads the Trello URLs from the messages of the release's commits (merge commits included) and rewrites every `[\[Trello …\]]` link in the new sections whose card slug contains a key from `JIRA_PROJECT_KEYS`; the build log lists each replacement. It runs only when both `JIRA_BROWSE_URL` and `JIRA_PROJECT_KEYS` are set.
+The rule that a Trello card whose slug carries a Jira key (`…/123-project-abc-45`) is linked to Jira, not Trello, is also enforced in code, because Claude occasionally misses it. After Claude finishes, the tool reads the Trello URLs from the messages of the release's commits (merge commits included) and rewrites every `[\[Trello …\]]` link in the new sections whose card slug contains a key from `JIRA_PROJECT_KEYS`; the build log lists each replacement. It runs only when both `JIRA_BROWSE_URL` and `JIRA_PROJECT_KEYS` are set.
 
-What cannot be fixed automatically is offered for a fix before `flutter build`, so it does not get committed: a Trello card referenced without a slug (`https://trello.com/c/W4QCpdWj`, the Jira key cannot be read from git), a Jira link whose text and URL name different keys, and a Jira key that no commit of the release mentions. The build log lists them and a dialog shows them while the build waits: each slugless card has a link to open it and a field for its Jira key (empty keeps the Trello link), the other findings come with their line and *Otevřít v editoru* opens `CHANGELOG.md` there (VS Code when available). *Pokračovat v buildu* writes the entered keys into the current file, edits saved in the editor included; *Zrušit build* rolls the build back; closing the window continues without the keys.
+What cannot be fixed automatically is offered for a fix before `flutter build`, so it does not get committed: a Trello card referenced without a slug (`https://trello.com/c/AbCd1234`, the Jira key cannot be read from git), a Jira link whose text and URL name different keys, and a Jira key that no commit of the release mentions. The build log lists them and a dialog shows them while the build waits: each slugless card has a link to open it and a field for its Jira key (empty keeps the Trello link), the other findings come with their line and *Otevřít v editoru* opens `CHANGELOG.md` there (VS Code when available). *Pokračovat v buildu* writes the entered keys into the current file, edits saved in the editor included; *Zrušit build* rolls the build back; closing the window continues without the keys.
 
 Builds made with the changelog option off leave released versions without an entry. Both paths handle that: the tool finds every `Version|Build|Symbols|Cocoapods … X.Y.Z (BUILD) -env` commit since the last changelog change, treats each distinct version as a release boundary (prerelease-only versions excluded), and writes one section per missed release, dated by its build commit, below the new version's section. Claude gets the list and the commit ranges in the prompt; the git log fallback splits the same way.
 
