@@ -8,10 +8,10 @@ import time
 import webbrowser
 from tkinter import messagebox
 
-from .build_common import get_package_name, execute_command, wait_for_paths
+from .build_common import get_artifact_base_name, execute_command, wait_for_paths
 from . import build_session
 from .crash_reporting import GlitchTipSettings, release_name, upload_web_source_maps, remove_web_source_maps
-from ..constants import KEY_FLAVOR, KEY_ENV, KEY_BUILD_MODE, KEY_CHECK_SQLITE_WEB, KEY_GIT_PUSH, KEY_WEB_ZIP
+from ..constants import KEY_CHECK_SQLITE_WEB, KEY_GIT_PUSH, KEY_WEB_ZIP
 
 # Zdroje Flutteru pro web (CanvasKit) z Google CDN (výchozí), nebo s WEB_RESOURCES_CDN=false
 # z vlastního serveru: prohlížeč klienta pak nekontaktuje Google (GDPR, CSP, blokované sítě).
@@ -158,21 +158,13 @@ def _stage_web_build_to_git(logger):
     logger.info("Přidávám web build do git (git add -f build/web)...")
     execute_command(['git', 'add', '-f', 'build/web'], logger)
 
-def _archive_web_build(logger, params, env_vars):
+def _archive_web_build(logger, params):
     """Zabalí složku build/web do ZIP archivu."""
     logger.header("--- Balím Web Build do ZIP ---")
-    package_name = get_package_name(logger, env_vars)
-    if not package_name: return None
-    flavor = params.get(KEY_FLAVOR)
-    env = params.get(KEY_ENV)
-    mode = params.get(KEY_BUILD_MODE)
-    version_name = params.get("_version_name")
-    build_number = params.get("_build_number")
+    base_name = get_artifact_base_name(logger, params)
+    if not base_name: return None
     source_dir = os.path.join('build', 'web')
-    env_lc = env.lower() if env else ""
-    file_env_suffix = f"-{env_lc}" if env_lc else ""
-    flavor_part = f"-{flavor}" if flavor else ""
-    archive_name = f"{package_name}-v{version_name}({build_number}){flavor_part}{file_env_suffix}-{mode}.web"
+    archive_name = f"{base_name}-web"
     output_path = os.path.join(os.getcwd(), archive_name)
     try:
         build_session.snapshot_file(output_path + ".zip")
@@ -254,4 +246,4 @@ def run_web_tasks_post_build(logger, params, env_vars, actions_performed):
         logger.info("ZIP se nevytváří (vypnuto).")
         return web_build_dir
 
-    return _archive_web_build(logger, params, env_vars)
+    return _archive_web_build(logger, params)

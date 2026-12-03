@@ -5,7 +5,8 @@ import shutil
 import re
 import platform
 
-from .build_common import execute_command, resolve_value, get_package_name
+from .build_common import execute_command, resolve_value, get_pubspec_name, artifact_base_name, \
+    get_artifact_base_name
 from .android_snapshot_check import verify_dart_snapshots, normalized_name
 from .crash_reporting import (
     PROVIDER_FIREBASE, PROVIDER_GLITCHTIP, PROVIDER_NONE,
@@ -87,7 +88,7 @@ def _matching_dirs(parent, name):
     ]
 
 
-def _stale_artifact_globs(build_type, flavor, env, mode):
+def _stale_artifact_globs(build_type, flavor, env, mode, app_name=None):
     """
     Vrátí glob vzory pro artefakty PŘEDCHOZÍCH buildů téže varianty.
 
@@ -97,6 +98,9 @@ def _stale_artifact_globs(build_type, flavor, env, mode):
     na cizí variantu nikdy nesáhne, a `_find_output_file` řadí kandidáty podle mtime.
     Výjimkou je plochý `flutter-apk/`, společný pro všechny varianty — tam se filtruje
     podle jména souboru.
+
+    `app_name` je `name` z pubspec.yaml; bez něj se v `flutter-apk/` hledají jen
+    soubory ve starém tvaru.
     """
     mode_lc = (mode or "").lower()
 
@@ -123,11 +127,19 @@ def _stale_artifact_globs(build_type, flavor, env, mode):
                 os.path.join(d, "*.apk") for d in _matching_dirs(flavor_dir, mode_lc)
             ]
 
-        # Flutter kopíruje do flutter-apk/ jako `app-<flavor>-<mode>.apk` (listApkPaths),
-        # adt to přejmenuje na `<package>-v…-<flavor>-<env>-<mode>.apk`. Oba vzory mají
-        # flavor uvnitř jména a končí modem, proto se matchuje na příponu.
-        suffix = f"*{flavor.lower()}*-{mode_lc}.apk" if flavor else f"*-{mode_lc}.apk"
-        patterns.append(os.path.join(OUTPUTS_DIR, "flutter-apk", suffix))
+        # Flutter kopíruje do flutter-apk/ jako `app-<flavor>-<mode>.apk` (listApkPaths)
+        # a starší adt to přejmenovávalo na `<package>-v…-<flavor>-<env>-<mode>.apk`.
+        # Oba tvary mají flavor uvnitř jména a končí modem, proto se matchuje na příponu.
+        # Zůstává kvůli souborům, které v build/ leží ze starších verzí adt.
+        legacy_suffix = f"*{flavor.lower()}*-{mode_lc}.apk" if flavor else f"*-{mode_lc}.apk"
+        patterns.append(os.path.join(OUTPUTS_DIR, "flutter-apk", legacy_suffix))
+
+        # Současný tvar z `artifact_base_name`. Verze je `*+*[0-9]`: release build mode
+        # v názvu nemá, takže končí číslem buildu, a vzor tak nechytí debug/profile
+        # build téže varianty (`…+45-debug.apk`).
+        if app_name:
+            current = artifact_base_name(app_name, flavor, env, mode_lc, "*+*[0-9]")
+            patterns.append(os.path.join(OUTPUTS_DIR, "flutter-apk", f"{current}.apk"))
 
         return patterns
 
@@ -152,8 +164,9 @@ def purge_stale_artifacts(logger, build_type, flavor=None, env=None, mode=None):
     build kvůli němu padat nemá.
     """
     removed = []
+    app_name = get_pubspec_name(logger) if build_type == "apk" else None
 
-    for pattern in _stale_artifact_globs(build_type, flavor, env, mode):
+    for pattern in _stale_artifact_globs(build_type, flavor, env, mode, app_name):
         for path in sorted(glob.glob(pattern, recursive=True)):
             if not os.path.isfile(path):
                 continue
@@ -173,22 +186,19 @@ def purge_stale_artifacts(logger, build_type, flavor=None, env=None, mode=None):
         logger.info("Žádné artefakty z předchozích buildů, není co mazat.")
 
 
-def find_and_rename_output(logger, params, env_vars):
+def find_and_rename_output(logger, params):
     logger.header("--- Hledám a přejmenovávám výstupní soubor ---")
     
     build_type = params.get(KEY_BUILD_TYPE)
     flavor = params.get(KEY_FLAVOR)
     env = params.get(KEY_ENV)
     mode = params.get(KEY_BUILD_MODE)
-    version_name = params.get("_version_name")
-    build_number = params.get("_build_number")
 
-    package_name = get_package_name(logger, env_vars)
-    if not package_name:
+    base_name = get_artifact_base_name(logger, params)
+    if not base_name:
         return None, None
 
     env_camel = _camel_case(env) 
-    env_lc = env.lower() if env else ""
     
     combined_flavor = ""
     if flavor and env_camel:
@@ -233,13 +243,11 @@ def find_and_rename_output(logger, params, env_vars):
 
     # Přejmenování
     output_dir = os.path.dirname(output_file)
-    flavor_part = f"-{flavor}" if flavor else ""
-    file_env_suffix = f"-{env_lc}" if env_lc else ""
 
     # Přípona se vezme ze skutečného souboru (bude .aab nebo .apk)
     extension = output_file.split('.')[-1]
 
-    new_file_name = f"{package_name}-v{version_name}({build_number}){flavor_part}{file_env_suffix}-{mode}.{extension}"
+    new_file_name = f"{base_name}.{extension}"
         
     new_path = os.path.join(output_dir, new_file_name)
     
@@ -267,7 +275,7 @@ def run_android_tasks_post_build(logger, params, env_vars, actions_performed):
     env = params.get(KEY_ENV)
     mode = params.get(KEY_BUILD_MODE)
 
-    output_dir, artifact_path = find_and_rename_output(logger, params, env_vars)
+    output_dir, artifact_path = find_and_rename_output(logger, params)
 
     if artifact_path and not verify_dart_snapshots(logger, artifact_path, flavor, env, mode):
         raise RuntimeError("Artefakt neobsahuje Dart kód z tohoto buildu.")

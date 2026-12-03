@@ -30,6 +30,7 @@ Runs a parametrised Flutter build with all the steps you would normally chain by
 - **Upload to App Store Connect** (optional, `ipa` release builds) — instead of opening the archive in Xcode for *Distribute App*, the build uploads it with `xcodebuild -exportArchive` and the account signed in to Xcode (Settings → Accounts; the Developer role is enough, no API key). It reuses the `ExportOptions.plist` Flutter exported the IPA with, so the signing matches the flavor, and only switches `destination` to `upload`. The build number is never changed (`manageAppVersionAndBuildNumber` off): a build number App Store Connect already has is rejected instead of being uploaded under the next free number that would no longer match `pubspec.yaml`, git and the symbols. The upload runs after the git push; when it fails, the archive opens in Xcode as before so it can be uploaded by hand.
 - **Git push** of `pubspec.yaml` and `CHANGELOG.md` after a successful build.
 - **Web extras**: optional check for the `sqlite3.wasm` file expected by some apps; *CanvasKit z vlastního serveru* builds with `--no-web-resources-cdn`, so the browser loads Flutter's renderer from the app's own server instead of Google's CDN (stored in the project as `WEB_RESOURCES_CDN=false`); the ZIP of `build/web` is optional (on by default) — it is committed with the build, so it keeps every released build in git even after the next build rewrites `build/web`. Without the ZIP the output folder is not opened after the build.
+- **Output file name** — the APK, AAB and web ZIP are named `[<flavor>-][<env>-]<pubspec name>-<version>+<build>[-<mode>]`, e.g. `brand-prod-your_app-1.2.3+45.aab` or `your_app-1.2.3+45-debug.apk`. Flavor and env come first, so files of different variants differ at the start of the name even where it gets shortened (Finder, Slack, a phone's file picker); the mode is left out for release. Nothing needs to be configured: the app name is `name` from `pubspec.yaml`. Before an `apk` build, earlier APKs of the same variant are deleted from `flutter-apk/`, in this format as well as the older `<PACKAGE_NAME>-v<version>(<build>)-…` one.
 - **Web deploy** (optional, needs git push) with Deployer, see [Web deploy](#web-deploy).
 - **Presets** — saved combinations of the above so you can reproduce a release with one click.
 - **Cancel** — while a build runs, the run button turns into an *Ukončit build* swipe button. Swiping it to the end stops the running command with its child processes (Gradle, xcodebuild, pod, Claude) and returns the project to its state before the build: version, changelog, `GoogleService-Info.plist`, Pods and the Xcode project, `build/web`, new symbol folders and anything the build staged in git. Once the commit and push start, the build can no longer be cancelled. A failed build is rolled back the same way.
@@ -61,8 +62,8 @@ PACKAGE_NAME="com.yourcompany.yourapp"
 # DESKTOP_APP_NAME="MyApp"
 
 # Per-flavor / per-env Firebase App IDs (used for symbol upload)
-FIREBASE_APP_ID_cashdesk_prod="1:..."
-FIREBASE_APP_ID_cashdesk_prerelease="1:..."
+FIREBASE_APP_ID_brand_prod="1:..."
+FIREBASE_APP_ID_brand_prerelease="1:..."
 
 # Per-flavor / per-env dart defines
 DART_DEFINES_SHOW_BANNER_prod=false
@@ -72,12 +73,12 @@ DART_DEFINES_SHOW_BANNER_prerelease=true
 # Use it for a group of values that belong together and must not leak into another
 # flavor's build; the same file can be referenced from the IDE's launch config, so
 # the values live in one place only. Missing file fails the build.
-DART_DEFINE_FILES_tapygo=dart_defines/tapygo.json
+DART_DEFINE_FILES_brand=dart_defines/brand.json
 
 # Per-flavor / per-env GoogleService-Info.plist
 IOS_PLIST_DEFAULT=ios/Firebase/GoogleService-Info.plist
-IOS_PLIST_cashdesk_prod=ios/Firebase/GoogleService-Info.plist
-IOS_PLIST_cashdesk_prerelease=ios/Firebase/GoogleService-Info-Prerelease.plist
+IOS_PLIST_brand_prod=ios/Firebase/GoogleService-Info.plist
+IOS_PLIST_brand_prerelease=ios/Firebase/GoogleService-Info-Prerelease.plist
 ```
 
 Keys without a flavor/env suffix are used as a fallback. The tool will create a stub file the first time you point it at a project.
@@ -152,11 +153,11 @@ A failed deploy does not fail the build: the build is already committed and push
 claude -p "/release-notes X.Y.Z+BUILD" --model sonnet --effort medium --fallback-model opus --permission-mode acceptEdits
 ```
 
-in the project directory before the build. The slash command lives in the project at `.claude/commands/release-notes.md` and carries the rules: Czech wording a non-programmer understands, changes grouped by functional area, ticket links. The first run creates it from a built-in template (with Jira links when `JIRA_BROWSE_URL` is set in `adt_tools_config.env`; `JIRA_PROJECT_KEYS=TAPY,PAY` limits which ticket codes count as Jira, anything else found in a Trello card slug links to Trello); after that the file belongs to the project, the tool never overwrites it, so edit the rules there. The section header `## [X.Y.Z+BUILD]` is the contract between the two: the tool checks for it to know a section already exists, so the command must keep it exact.
+in the project directory before the build. The slash command lives in the project at `.claude/commands/release-notes.md` and carries the rules: Czech wording a non-programmer understands, changes grouped by functional area, ticket links. The first run creates it from a built-in template (with Jira links when `JIRA_BROWSE_URL` is set in `adt_tools_config.env`; `JIRA_PROJECT_KEYS=ABC,XYZ` limits which ticket codes count as Jira, anything else found in a Trello card slug links to Trello); after that the file belongs to the project, the tool never overwrites it, so edit the rules there. The section header `## [X.Y.Z+BUILD]` is the contract between the two: the tool checks for it to know a section already exists, so the command must keep it exact.
 
-The rule that a Trello card whose slug carries a Jira key (`…/10169-pokladna-tapy-451`) is linked to Jira, not Trello, is also enforced in code, because Claude occasionally misses it. After Claude finishes, the tool reads the Trello URLs from the messages of the release's commits (merge commits included) and rewrites every `[\[Trello …\]]` link in the new sections whose card slug contains a key from `JIRA_PROJECT_KEYS`; the build log lists each replacement. It runs only when both `JIRA_BROWSE_URL` and `JIRA_PROJECT_KEYS` are set.
+The rule that a Trello card whose slug carries a Jira key (`…/123-project-abc-45`) is linked to Jira, not Trello, is also enforced in code, because Claude occasionally misses it. After Claude finishes, the tool reads the Trello URLs from the messages of the release's commits (merge commits included) and rewrites every `[\[Trello …\]]` link in the new sections whose card slug contains a key from `JIRA_PROJECT_KEYS`; the build log lists each replacement. It runs only when both `JIRA_BROWSE_URL` and `JIRA_PROJECT_KEYS` are set.
 
-What cannot be fixed automatically is offered for a fix before `flutter build`, so it does not get committed: a Trello card referenced without a slug (`https://trello.com/c/W4QCpdWj`, the Jira key cannot be read from git), a Jira link whose text and URL name different keys, and a Jira key that no commit of the release mentions. The build log lists them and a dialog shows them while the build waits: each slugless card has a link to open it and a field for its Jira key (empty keeps the Trello link), the other findings come with their line and *Otevřít v editoru* opens `CHANGELOG.md` there (VS Code when available). *Pokračovat v buildu* writes the entered keys into the current file, edits saved in the editor included; *Zrušit build* rolls the build back; closing the window continues without the keys.
+What cannot be fixed automatically is offered for a fix before `flutter build`, so it does not get committed: a Trello card referenced without a slug (`https://trello.com/c/AbCd1234`, the Jira key cannot be read from git), a Jira link whose text and URL name different keys, and a Jira key that no commit of the release mentions. The build log lists them and a dialog shows them while the build waits: each slugless card has a link to open it and a field for its Jira key (empty keeps the Trello link), the other findings come with their line and *Otevřít v editoru* opens `CHANGELOG.md` there (VS Code when available). *Pokračovat v buildu* writes the entered keys into the current file, edits saved in the editor included; *Zrušit build* rolls the build back; closing the window continues without the keys.
 
 Builds made with the changelog option off leave released versions without an entry. Both paths handle that: the tool finds every `Version|Build|Symbols|Cocoapods … X.Y.Z (BUILD) -env` commit since the last changelog change, treats each distinct version as a release boundary (prerelease-only versions excluded), and writes one section per missed release, dated by its build commit, below the new version's section. Claude gets the list and the commit ranges in the prompt; the git log fallback splits the same way.
 

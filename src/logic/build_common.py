@@ -7,7 +7,7 @@ import time
 import glob
 from datetime import date
 
-from ..constants import ADT_PROJECT_CONFIG_FILENAME, KEY_FLAVOR
+from ..constants import ADT_PROJECT_CONFIG_FILENAME, KEY_FLAVOR, KEY_ENV, KEY_BUILD_MODE
 from .release_notes import write_release_notes_with_claude, missing_releases, raw_section, _git_log
 from . import build_session
 
@@ -478,17 +478,6 @@ def perform_git_push(logger, params, version_name, build_number, actions_perform
     logger.error("Git push selhal.")
     return False
 
-# --- NOVÁ FUNKCE (přesunuta z android a zobecněna) ---
-def get_package_name(logger, env_vars):
-    """Najde packageName v env_vars (z adt_tools_config.env)."""
-    package_name = env_vars.get("PACKAGE_NAME")
-    if not package_name:
-        logger.error("CHYBA: PACKAGE_NAME nebyl nalezen v adt_tools_config.env.")
-        logger.error("   -> Doplňte prosím řádek: PACKAGE_NAME=\"com.vasetvafirma.vasappka\"")
-        return None
-    logger.info(f"Nalezen packageName: {package_name}")
-    return package_name
-
 def open_output_folder(logger, build_type, output_dir=None):
     """Otevře složku s výstupem v průzkumníku."""
     path_to_open = output_dir
@@ -562,3 +551,36 @@ def get_pubspec_name(logger):
     except Exception as e:
         logger.error(f"Chyba při čtení názvu z pubspec.yaml: {e}")
     return None
+
+def artifact_base_name(app_name, flavor, env, mode, version):
+    """
+    Název výstupního souboru (APK, AAB, web ZIP) bez přípony:
+    `[<flavor>-][<env>-]<app_name>-<version>[-<mode>]`, např. `tapygo-prod-flutter_cashregister-1.2.3+45`.
+
+    Flavor a env jsou na začátku, protože se jimi liší buildy jednoho projektu — Finder,
+    Slack i výběr souboru v telefonu dlouhé názvy zkracují a rozdíl až uprostřed nebo
+    na konci pak není vidět. Mode se uvádí jen mimo release.
+    `version` je `<verze>+<build>`; purge sem dává glob vzor místo konkrétní verze.
+    """
+    mode_lc = (mode or "").lower()
+    mode_part = mode_lc if mode_lc != "release" else ""
+    parts = [flavor, (env or "").lower(), app_name, version, mode_part]
+
+    return "-".join(p for p in parts if p)
+
+def get_artifact_base_name(logger, params):
+    """
+    Název výstupního souboru tohoto buildu bez přípony (viz `artifact_base_name`).
+    Jméno aplikace je `name` z pubspec.yaml, aby se nemuselo nic nastavovat.
+    Vrací None, když pubspec.yaml `name` nemá.
+    """
+    app_name = get_pubspec_name(logger)
+    if not app_name:
+        logger.error("V pubspec.yaml chybí 'name:' — není z čeho složit název výstupního souboru.")
+        return None
+
+    version = f"{params.get('_version_name')}+{params.get('_build_number')}"
+
+    return artifact_base_name(
+        app_name, params.get(KEY_FLAVOR), params.get(KEY_ENV), params.get(KEY_BUILD_MODE), version
+    )
