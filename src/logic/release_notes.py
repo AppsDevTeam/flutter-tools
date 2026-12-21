@@ -3,10 +3,15 @@
 Release notes psané přes Claude Code CLI.
 
 Nástroj sám umí jen syrový výpis `git log` (build_common.update_changelog). Tady
-se místo něj zavolá `claude -p "/release-notes <verze>"`: slash command v projektu
+se místo něj zavolá `claude -p`: slash command v projektu
 (.claude/commands/release-notes.md) nese pravidla, jak má záznam vypadat — oblasti,
 jazyk, odkazy na tikety. Pravidla tak žijí v repu projektu, kde je tým může upravit,
 a nástroj zůstává obecný. Když projekt soubor nemá, založí se ze šablony níže.
+
+Command rozbaluje nástroj sám (expand_command) a Claude dostane hotový text, ne
+`/release-notes <verze>`. Claude Code jednou změnil číslování argumentů (`$1` z prvního
+slova na druhé) a verze se tím ztratila z hlavičky záznamu; takhle na jeho dosazování
+nezáleží a fungují i commandy založené dřív s `$1`.
 
 Claude nikdy nesmí zastavit build: při jakémkoli selhání (binárka nenalezena, chyba
 CLI, timeout, chybějící hlavička verze) se vrací False a volající použije git log.
@@ -342,6 +347,32 @@ def changelog_has_section(version_str):
     return re.search(rf"^## \[{re.escape(version_str)}\]", content, re.MULTILINE) is not None
 
 
+def expand_command(command_text, arguments):
+    """
+    Rozbalí slash command na prompt: (text bez frontmatteru, allowed-tools z frontmatteru
+    nebo None). `$ARGUMENTS` = celé zadání; `$0`, `$1` i `$ARGUMENTS[0]` = jeho první
+    slovo (verze), ať command vznikl před změnou číslování v Claude Code, nebo po ní.
+    Bez `$ARGUMENTS` v textu se zadání připojí na konec, jako to dělá Claude Code.
+    """
+    body = command_text
+    allowed_tools = None
+    match = re.match(r"---\r?\n(.*?)\r?\n---\r?\n", command_text, re.DOTALL)
+    if match:
+        body = command_text[match.end():]
+        for line in match.group(1).splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == "allowed-tools" and value.strip():
+                allowed_tools = value.strip()
+
+    version = arguments.split(None, 1)[0] if arguments.strip() else ""
+    has_arguments = re.search(r"\$ARGUMENTS(?!\[)", body) is not None
+    body = re.sub(r"\$ARGUMENTS\[[01]\]|\$[01](?!\d)", lambda _: version, body)
+    body = re.sub(r"\$ARGUMENTS(?!\[)", lambda _: arguments, body)
+    if not has_arguments:
+        body = body.rstrip("\n") + f"\n\nARGUMENTS: {arguments}\n"
+    return body.lstrip("\n"), allowed_tools
+
+
 def write_release_notes_with_claude(logger, version_str, env_vars, releases=None, new_range=None,
                                     review_tickets=None):
     """
@@ -366,7 +397,14 @@ def write_release_notes_with_claude(logger, version_str, env_vars, releases=None
     effort = env_vars.get("RELEASE_NOTES_EFFORT", RELEASE_NOTES_EFFORT)
     fallback_model = env_vars.get("RELEASE_NOTES_FALLBACK_MODEL", RELEASE_NOTES_FALLBACK_MODEL)
 
-    prompt = f"/{RELEASE_NOTES_COMMAND_NAME} {version_str}"
+    try:
+        with open(COMMAND_FILE, "r", encoding="utf-8") as f:
+            command_text = f.read()
+    except Exception as e:
+        logger.warn(f"⚠️ Nepodařilo se přečíst {COMMAND_FILE}: {e}. Použije se výpis git log.")
+        return False
+
+    prompt = version_str
     expected = [version_str]
     if releases:
         prompt += ("\n\nVydané verze bez záznamu v CHANGELOG.md — každá dostane vlastní sekci, "
@@ -380,12 +418,15 @@ def write_release_notes_with_claude(logger, version_str, env_vars, releases=None
         prompt += f"\nPro {version_str} žádné nové commity nejsou, její sekci nepiš."
         expected = [r["version"] for r in releases]
 
+    prompt, allowed_tools = expand_command(command_text, prompt)
     command = [
         claude, "-p", prompt,
         "--model", model,
         "--effort", effort,
         "--permission-mode", "acceptEdits",
     ]
+    if allowed_tools:
+        command += ["--allowedTools", allowed_tools]
     if fallback_model:
         command += ["--fallback-model", fallback_model]
 
@@ -393,7 +434,8 @@ def write_release_notes_with_claude(logger, version_str, env_vars, releases=None
     env["PATH"] = os.pathsep.join([os.path.dirname(claude)] + _EXTRA_BIN_DIRS + [env.get("PATH", "")])
 
     logger.header(f"--- Release notes přes Claude ({model}, effort {effort}) ---")
-    logger.info(f"🔧 Spouštím: {' '.join(command)}")
+    shown = [claude, "-p", f"<{COMMAND_FILE} pro {version_str}>"] + command[3:]
+    logger.info(f"🔧 Spouštím: {' '.join(shown)}")
 
     ret_code, output = _run_streaming(command, logger, env, RELEASE_NOTES_TIMEOUT_S)
 
