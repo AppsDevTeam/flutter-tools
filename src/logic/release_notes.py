@@ -71,7 +71,7 @@ argument-hint: <verze např. 1.15.22+245> [seznam vydaných verzí bez záznamu 
 allowed-tools: Read, Grep, Glob, Edit, Bash(git log:*), Bash(git show:*), Bash(git diff:*), Bash(date:*)
 ---
 
-Připrav release notes pro verzi **$1** do `CHANGELOG.md`.
+Připrav release notes pro verzi **$0** do `CHANGELOG.md`.
 
 Celé zadání včetně případného seznamu vydaných verzí bez záznamu:
 
@@ -92,7 +92,7 @@ Claude" u aktualizace CHANGELOG.md). Pravidla níže patří projektu — upravu
    dvěma hranicemi patří novější z nich, verze jen s `-prerelease` buildy vlastní sekci
    nedostane a její commity patří následující vydané verzi. Každá vydaná verze bez
    záznamu dostane **vlastní sekci** s datem svého build commitu; commity za poslední
-   hranicí patří verzi **$1**. Verze bez vlastních commitů (opakovaný build) má místo
+   hranicí patří verzi **$0**. Verze bez vlastních commitů (opakovaný build) má místo
    odrážek větu „Opakovaný build beze změn v kódu."
 3. Vypiš commity každého rozsahu a vynech commity samotného build nástroje:
    `git log <od>..<do> --no-merges --invert-grep --extended-regexp --grep='^(Version|Web Build|Desktop Build|Symbols|Cocoapods|Build) ' --pretty=format:'%h %s%n%b%n---'`
@@ -109,7 +109,7 @@ Claude" u aktualizace CHANGELOG.md). Pravidla níže patří projektu — upravu
    souborů se obsah změny jen hádá). Tiket z takového commitu patří jen k odrážce
    popisující právě tuto změnu — nikdy ho nepřilepuj k jiné odrážce jen proto, že je
    ve stejném releasu
-5. Pokud sekce `## [$1]` v `CHANGELOG.md` už existuje (nástroj ji založil jako syrový
+5. Pokud sekce `## [$0]` v `CHANGELOG.md` už existuje (nástroj ji založil jako syrový
    výpis `git log`), přepiš její obsah a rozsah commitů vezmi mezi posledními dvěma
    commity, které `CHANGELOG.md` měnily: `git log -2 --format=%H -- CHANGELOG.md`
 6. Přečti si 2–3 nejnovější záznamy v `CHANGELOG.md`. Formát níže má vždy přednost;
@@ -129,7 +129,7 @@ Claude" u aktualizace CHANGELOG.md). Pravidla níže patří projektu — upravu
 ## Formát záznamu
 
 ```
-## [$1] - RRRR-MM-DD
+## [$0] - RRRR-MM-DD
 
 Jedna věta o zaměření releasu (jen když je změn víc než zhruba osm).
 
@@ -137,7 +137,7 @@ Jedna věta o zaměření releasu (jen když je změn víc než zhruba osm).
 - popis změny — [\\[KLÍČ-123\\]](odkaz na tiket)
 ```
 
-- Hlavička musí být přesně `## [$1] - <datum>`; podle ní build nástroj pozná, že záznam
+- Hlavička musí být přesně `## [$0] - <datum>`; podle ní build nástroj pozná, že záznam
   pro tuto verzi už existuje, a nepřipíše svůj syrový výpis
 - Datum = dnešní den v ISO tvaru `RRRR-MM-DD` (`date +%F`)
 - Změny seskupuj podle funkčních oblastí, které už soubor používá — novou oblast zaveď,
