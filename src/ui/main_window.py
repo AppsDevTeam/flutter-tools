@@ -39,7 +39,7 @@ from ..constants import (
     BUMP_MINOR, BUMP_PATCH, BUMP_BUILD, KEY_GIT_PUSH, 
     KEY_DISABLE_OBFUSCATION, KEY_UPLOAD_SYMBOLS, KEY_INSTALL_COCOAPODS,
     KEY_CHECK_SQLITE_WEB, KEY_UPDATE_CHANGELOG, KEY_CHANGELOG_VIA_CLAUDE,
-    KEY_WEB_ZIP, KEY_WEB_DEPLOY, KEY_UPLOAD_APP_STORE
+    KEY_WEB_ZIP, KEY_WEB_DEPLOY, KEY_UPLOAD_APP_STORE, KEY_APK_SHA256
 )
 
 class _SilentLogger:
@@ -275,6 +275,9 @@ class MainWindow(tk.Toplevel):
             KEY_WEB_DEPLOY: tk.BooleanVar(
                 value=manual_settings.get(KEY_WEB_DEPLOY, PRESET_DEFAULTS[KEY_WEB_DEPLOY])
             ),
+            KEY_APK_SHA256: tk.BooleanVar(
+                value=manual_settings.get(KEY_APK_SHA256, PRESET_DEFAULTS[KEY_APK_SHA256])
+            ),
         }
         
         # 3. Až teď zapneme sledování změn (trace)
@@ -374,6 +377,11 @@ class MainWindow(tk.Toplevel):
             checkbox_subframe,
             "Nahrát do App Store Connect (účtem z Xcode)",
             KEY_UPLOAD_APP_STORE
+        )
+        self.apk_sha256_check = self._create_checkbox(
+            checkbox_subframe,
+            "Uložit SHA-256 k APK (.txt)",
+            KEY_APK_SHA256
         )
 
         # ... (zbytek: obfuscate_frame, web_frame, konzole, tlačítko) ...
@@ -618,6 +626,7 @@ class MainWindow(tk.Toplevel):
 
             # Hodnota v presetu zůstává, logika ji mimo ipa build ignoruje.
             self.app_store_check.config(state="normal" if build_type == "ipa" else "disabled")
+            self.apk_sha256_check.config(state="normal" if build_type == "apk" else "disabled")
 
             # Claude má smysl jen když se changelog vůbec aktualizuje
             if self.build_vars[KEY_UPDATE_CHANGELOG].get():

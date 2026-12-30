@@ -9,7 +9,8 @@ from ..constants import (
     KEY_BUMP_STRATEGY, BUMP_NONE,
     KEY_GIT_PUSH, KEY_DISABLE_OBFUSCATION, KEY_UPLOAD_SYMBOLS,
     KEY_INSTALL_COCOAPODS, KEY_CHECK_SQLITE_WEB, KEY_UPDATE_CHANGELOG,
-    KEY_CHANGELOG_VIA_CLAUDE, KEY_WEB_ZIP, KEY_WEB_DEPLOY, KEY_UPLOAD_APP_STORE
+    KEY_CHANGELOG_VIA_CLAUDE, KEY_WEB_ZIP, KEY_WEB_DEPLOY, KEY_UPLOAD_APP_STORE,
+    KEY_APK_SHA256
 )
 from .build_common import (
     execute_command, parse_env_file, resolve_dart_defines,
@@ -153,6 +154,8 @@ def _run_build(params, logger, state):
         f"symbols={params.get(KEY_UPLOAD_SYMBOLS, False)}, "
         f"cocoapods={params.get(KEY_INSTALL_COCOAPODS, False)}"
     )
+    if build_type == 'apk':
+        logger.info(f"📋 APK: sha256={params.get(KEY_APK_SHA256, True)}")
     if build_type == 'ipa':
         logger.info(f"📋 iOS: upload_app_store={params.get(KEY_UPLOAD_APP_STORE, False)}")
     if build_type == 'web':
@@ -457,3 +460,7 @@ def _run_build(params, logger, state):
         )
     else:
         logger.success("\n✅ Proces buildu úspěšně dokončen!")
+
+    # Až za závěrečnou hláškou, aby se součet v logu nemusel hledat mezi symboly a gitem.
+    if params.get("_apk_sha256"):
+        logger.info(f"SHA-256 APK: {params['_apk_sha256']}")

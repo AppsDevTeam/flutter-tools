@@ -86,6 +86,7 @@ KEY_UPDATE_CHANGELOG = "update_changelog"
 KEY_CHANGELOG_VIA_CLAUDE = "changelog_via_claude"
 KEY_WEB_ZIP = "web_zip"
 KEY_WEB_DEPLOY = "web_deploy"
+KEY_APK_SHA256 = "apk_sha256"
 
 KEY_BUMP_STRATEGY = "bump_strategy"
 
