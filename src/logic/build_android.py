@@ -1,6 +1,7 @@
 # src/logic/build_android.py
 import os
 import glob
+import hashlib
 import shutil
 import re
 import platform
@@ -13,7 +14,7 @@ from .crash_reporting import (
     GlitchTipSettings, upload_debug_files, upload_proguard_mapping,
 )
 from ..constants import KEY_BUILD_TYPE, KEY_FLAVOR, KEY_ENV, KEY_BUILD_MODE, \
-    KEY_DISABLE_OBFUSCATION, KEY_UPLOAD_SYMBOLS
+    KEY_DISABLE_OBFUSCATION, KEY_UPLOAD_SYMBOLS, KEY_APK_SHA256
 
 def _camel_case(s):
     """Převede 'release' na 'Release', 'prod' na 'Prod'."""
@@ -56,6 +57,8 @@ def _find_output_file(logger, candidates):
     return None
 
 OUTPUTS_DIR = os.path.join("build", "app", "outputs")
+
+SHA256_SUFFIX = ".sha256.txt"
 
 # Široké vzory, které se použijí jen tehdy, když se varianta nedá poskládat (chybí mode).
 # Bez nich by v takovém případě ochrana proti strip-checku zmizela úplně.
@@ -166,7 +169,11 @@ def purge_stale_artifacts(logger, build_type, flavor=None, env=None, mode=None):
     removed = []
     app_name = get_pubspec_name(logger) if build_type == "apk" else None
 
-    for pattern in _stale_artifact_globs(build_type, flavor, env, mode, app_name):
+    patterns = _stale_artifact_globs(build_type, flavor, env, mode, app_name)
+    if build_type == "apk":
+        patterns = patterns + [f"{p}{SHA256_SUFFIX}" for p in patterns]
+
+    for pattern in patterns:
         for path in sorted(glob.glob(pattern, recursive=True)):
             if not os.path.isfile(path):
                 continue
@@ -264,6 +271,31 @@ def find_and_rename_output(logger, params):
         return None, None
 
 
+def write_apk_sha256(logger, apk_path):
+    """
+    Uloží SHA-256 vedle APK jako `<název>.apk.sha256.txt` a vrátí ho.
+
+    Řádek má formát `shasum -a 256`, takže soubor jde přečíst i použít pro `shasum -c`.
+    Neúspěch se jen zaloguje, hotový build kvůli němu padat nemá.
+    """
+    try:
+        sha = hashlib.sha256()
+        with open(apk_path, 'rb') as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b''):
+                sha.update(chunk)
+        digest = sha.hexdigest()
+
+        sha_path = f"{apk_path}{SHA256_SUFFIX}"
+        with open(sha_path, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(f"{digest}  {os.path.basename(apk_path)}\n")
+    except OSError as e:
+        logger.warn(f"Nepodařilo se uložit SHA-256 k '{apk_path}': {e}")
+        return None
+
+    logger.success(f"SHA-256 uložen do: {os.path.basename(sha_path)}")
+    return digest
+
+
 def run_android_tasks_post_build(logger, params, env_vars, actions_performed):
     """
     Spustí úlohy specifické pro Android po úspěšném buildu.
@@ -279,6 +311,9 @@ def run_android_tasks_post_build(logger, params, env_vars, actions_performed):
 
     if artifact_path and not verify_dart_snapshots(logger, artifact_path, flavor, env, mode):
         raise RuntimeError("Artefakt neobsahuje Dart kód z tohoto buildu.")
+
+    if artifact_path and params.get(KEY_BUILD_TYPE) == "apk" and params.get(KEY_APK_SHA256, True):
+        params["_apk_sha256"] = write_apk_sha256(logger, artifact_path)
 
     provider = params.get("_crash_provider", PROVIDER_FIREBASE)
     upload_symbols = not params.get(KEY_DISABLE_OBFUSCATION, False) and params.get(KEY_UPLOAD_SYMBOLS, False)
